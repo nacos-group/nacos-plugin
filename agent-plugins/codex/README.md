@@ -3,12 +3,15 @@
 在 Codex 中查找和使用 Nacos AI Registry 里的技能、MCP 工具和远端 Agent，也可以把自己开发的
 技能上传、发布给团队使用。插件同时提供对话引导和资源中心页面，连接配置、资源管理都可以从这里开始。
 
-当前源码版本为 **0.1.1**。安装包与 Nacos Server 插件分别构建、分别发布；已发布附件以
+当前源码版本为 **0.1.2**，正在准备发布；可安装附件以
 [GitHub Releases](https://github.com/nacos-group/nacos-plugin/releases)为准。
+本版修复版本回写的上传误报、未知结果核对、可选审核流程说明、Python 启动与连接诊断，
+并加强原生逐项初始化问答引导。从 0.1.1 升级保留配置、凭据引用和已有资源。
 
-本版修复读取 Skill ZIP 后上传冲突误报，保留内容及生命周期保护；从 0.1.0 升级时，
-缺少内容基线的旧提交/发布计划需重新生成。完整变更见
-[0.1.1 发行说明](https://github.com/nacos-group/nacos-plugin/blob/develop/agent-plugins/release-notes/0.1.1.md)。
+完整变更见 [0.1.2 发行说明](https://github.com/nacos-group/nacos-plugin/blob/develop/agent-plugins/release-notes/0.1.2.md)
+及 [自动验证记录](https://github.com/nacos-group/nacos-plugin/blob/develop/agent-plugins/specs/0.1.2-verification.md)。
+仍从 0.1.0 升级时，旧提交/发布计划需要重新生成，详见
+[0.1.1 升级提示](https://github.com/nacos-group/nacos-plugin/blob/develop/agent-plugins/release-notes/0.1.1.md)。
 
 ## 能做什么
 
@@ -34,7 +37,7 @@
 
 1. 从 [GitHub Releases](https://github.com/nacos-group/nacos-plugin/releases) 中选择
    `nacos-ai-registry-v<版本>`，下载 `nacos-ai-registry-<版本>.zip` 和同名 `.zip.sha256` 并校验。
-   例如 `nacos-ai-registry-0.1.1.zip`；不要选 `-source.zip` 或 GitHub 自动生成的 Source code。
+   例如 `nacos-ai-registry-0.1.2.zip`；不要选 `-source.zip` 或 GitHub 自动生成的 Source code。
 2. 打开 Codex 所在桌面应用的 **插件** 页面，选择 **上传插件包 / Upload plugin archive**。
 3. 选择下载的 ZIP，点击 **添加插件 / Add plugin**。
 4. 打开插件详情，若显示 **安装 / Install**，点击安装。
@@ -134,8 +137,8 @@ PYTHONPATH=src .venv/bin/python -m nacos_registry --state-dir "$NACOS_DEV_STATE"
 
 | `dist/` 中的产物 | 用途 |
 | --- | --- |
-| `nacos-ai-registry-0.1.1.zip` | 安装包；按上面的任一方式安装。 |
-| `nacos-ai-registry-0.1.1-source.zip` | 源码包；保留 `codex/` 与通用 `specs/` 的目录关系。 |
+| `nacos-ai-registry-0.1.2.zip` | 安装包；按上面的任一方式安装。 |
+| `nacos-ai-registry-0.1.2-source.zip` | 源码包；保留 `codex/` 与通用 `specs/` 的目录关系。 |
 | 两个 ZIP 对应的 `.sha256` | 文件完整性校验，发布时与 ZIP 一起提供。 |
 | `marketplace/` | 已生成的本地来源，供开发调试安装使用。 |
 | `nacos-ai-registry/` | 安装包的展开目录，供检查产物使用。 |
@@ -181,3 +184,15 @@ node --test tests/test_ui_model.cjs
 - [兼容范围](docs/compatibility.md)与[测试矩阵](specs/test-matrix.md)
 - [初始化、升级和卸载](docs/installation.md)
 - [源码来源与迁移记录](docs/migration.md)
+
+## 0.1.2 启动诊断
+
+宿主清单先用 `python3` 执行包内 `server/launch.py`，再检查并选择有 `tomllib`、`fcntl` 的
+Python 3.11+。macOS 桌面 PATH 未包含 Homebrew 时，也检查 `/opt/homebrew/bin` 与
+`/usr/local/bin`；不下载解释器，不修改宿主 PATH。宿主仍需能启动一个 Python 3。
+在解压后的安装包根目录执行 `python3 server/launch.py --check-runtime`，可查看实际选中的解释器。
+没有兼容解释器时，错误指引写入宿主 MCP 启动日志；页面尚未启动，不能保证显示该错误。
+原生 Windows 仍不受支持。
+
+连接检查的 404 提示核对 API 端口、Context Path（通常为 `/nacos`）与服务端 API 版本；
+网络、认证、权限错误分别给出建议。检查不会自动换地址携带凭据重试，秘密输入仍走安全录入流程。

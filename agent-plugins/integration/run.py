@@ -56,6 +56,7 @@ def main():
     parser.add_argument("--nacos-home", type=Path, required=True, help="Extracted fixed-revision Nacos distribution")
     parser.add_argument("--adapter", choices=["codex", "qoder", "all"], default="all")
     parser.add_argument("--auth", choices=["enabled", "disabled"], default="enabled")
+    parser.add_argument("--pipeline", choices=["enabled", "disabled"], default="enabled")
     parser.add_argument("--output", type=Path, required=True, help="Reports outside source/package directories")
     args = parser.parse_args()
     jar = args.nacos_home.resolve() / "target/nacos-server.jar"
@@ -87,7 +88,7 @@ def main():
             "nacos.core.auth.server.identity.value": identity,
             "nacos.plugin.auth.nacos.token.secret.key": jwt_secret,
             "nacos.plugin.auth.nacos.caching.enabled": "false",
-            "nacos.plugin.ai-pipeline.enabled": "true",
+            "nacos.plugin.ai-pipeline.enabled": str(args.pipeline == "enabled").lower(),
             "nacos.plugin.ai-pipeline.type": "skill-scanner",
             "nacos.plugin.ai-pipeline.skill-scanner.command": scanner,
             "nacos.plugin.ai-pipeline.skill-scanner.use-llm": "false",
@@ -99,7 +100,7 @@ def main():
         url = f"http://127.0.0.1:{main_port}/nacos"
         metadata = {"requestedNacosRevision": (ROOT / "nacos-ref.txt").read_text().strip(),
                     "ciSourceRevision": os.environ.get("NACOS_IT_SOURCE_REVISION"),
-                    "auth": args.auth, "python": sys.version.split()[0], "adapters": {}}
+                    "auth": args.auth, "pipeline": args.pipeline, "python": sys.version.split()[0], "adapters": {}}
         command = ["java", "-Xms256m", "-Xmx1024m", "-Dnacos.standalone=true",
                    "-Dnacos.deployment.type=merged", "-Dnacos.home=" + str(home),
                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -137,7 +138,7 @@ def main():
             for adapter in selected:
                 # Separate interpreters prevent the adapters' identically named modules sharing imports.
                 env = dict(os.environ, PYTHONPATH=str(ADAPTERS / adapter / "src"),
-                           NACOS_IT_URL=url, NACOS_IT_ADAPTER=adapter, NACOS_IT_AUTH=args.auth,
+                           NACOS_IT_URL=url, NACOS_IT_ADAPTER=adapter, NACOS_IT_AUTH=args.auth, NACOS_IT_PIPELINE=args.pipeline,
                            NACOS_IT_USER="nacos", NACOS_IT_PASSWORD=password,
                            NACOS_IT_ROOT=str(runtime / adapter),
                            NACOS_IT_REPORT=str(output / f"{adapter}.json"),
@@ -146,7 +147,7 @@ def main():
                     completed = subprocess.run([sys.executable, "-u", str(ROOT / "test_registry.py")],
                                                env=env, stdout=log, stderr=subprocess.STDOUT, timeout=600)
                 metadata["adapters"][adapter] = {"exitCode": completed.returncode}
-                print(f"{adapter} ({args.auth}): {'PASS' if completed.returncode == 0 else 'FAIL'}", flush=True)
+                print(f"{adapter} (auth={args.auth}, pipeline={args.pipeline}): {'PASS' if completed.returncode == 0 else 'FAIL'}", flush=True)
                 failed |= completed.returncode != 0
         finally:
             stop(process)

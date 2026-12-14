@@ -1,6 +1,6 @@
 ---
 name: nacos-registry-setup
-description: Connect to Nacos AI Registry, diagnose access, and optionally inventory and onboard user-selected local Skills. Use on first setup or when the user reopens setup.
+description: Initialize or reconfigure Nacos AI Registry through native interactive questions, one missing nonsecret field at a time, then diagnose access. Use on first setup or when the user reopens setup.
 ---
 
 Use the plugin's `nacos_*` tools. This workflow needs the MCP process on the user's
@@ -31,9 +31,54 @@ If only page tools are missing, check the installed version and local tool loadi
 their absence does not prove the application lacks page support.
 The conversational workflow below remains available without a page.
 
+## Required interaction
+
+- Inspect the current host's available input tools and their schemas. Prefer
+  `request_user_input_async` when exposed; use `request_user_input` only when its
+  availability and the current collaboration mode permit it. Other supported native
+  question tools may be used according to their actual schema. Do not switch to Plan
+  mode just to initialize this plugin, or assume a Plan-only tool works in Default mode.
+- When a permitted native input tool is available, CALL it for the next missing
+  nonsecret field. Do not replace the call with numbered questions, a checklist of
+  required settings, or a final message asking the user to supply everything at once.
+  After the initial status check, the next action is the first necessary question,
+  not an installation-success summary followed by a configuration questionnaire.
+- Ask one field at a time and reuse information the user already supplied. Offer
+  supported authentication methods, the default namespace `public`, and directory
+  choices as actual selectable options. Explain that `public` is a namespace ID,
+  not a resource visibility setting. Respect the tool's option limits and input
+  capabilities; ask separate questions when multiple choices cannot be selected.
+- A URL, custom namespace, path or environment variable name is nonsecret free text.
+  Use the tool's free-text field or built-in Other input without inventing candidate
+  addresses or adding a duplicate Other option. For `request_user_input_async`, a
+  free-text-only question can omit `options`. For example, after reading status and
+  finding no known URL, use this argument with the available tool:
+
+  ```json
+  {"questions":[{"title":"请填写 Nacos API 地址，包含实际部署路径，例如 https://registry.example.org/nacos。"}]}
+  ```
+
+- An asynchronous tool's accepted/queued response is not the user's answer. Wait for
+  the answer before asking the next dependent question, saving a profile, or opening
+  a prefilled credentials page. A preselected option, silence or elapsed time is not
+  consent. On cancellation or deferral, stop without saving incomplete settings;
+  do not bypass cancellation through plain chat.
+- Only if no permitted native input tool is exposed, or an attempted call explicitly
+  reports it unavailable, explain the limitation and ask ONE nonsecret question in
+  ordinary conversation. A lack of URL candidates is not tool unavailability.
+  Return to native questions when they become available. Passwords and tokens still
+  belong exclusively in the protected page described below, never in a question tool.
+- `nacos_status` succeeding only proves local tools work. A null `profile` means
+  configuration is missing; default paths are suggestions, not saved settings.
+  Continue collecting missing settings and defer `nacos_diagnose` until configuration
+  and any required credentials are saved.
+
+## Setup workflow
+
 1. Read `nacos_status`. Reuse existing context and authorization. Ask progressively for only
-   missing Nacos API URL (including context path), namespace and intended operations. Use
-   concise option questions when available. Usually one URL serves Client and Admin; ask
+   missing Nacos API URL (including context path), then namespace, then intended operations.
+   Apply the native-input rules above to each field; do not combine these into one question.
+   Usually one URL serves Client and Admin; ask
    for a separate management connection only when needed. Display name is optional. Preserve
    existing IDs; new page drafts use `defaults.id` (hostname) and `defaults.identityId`
    (local OS user) without asking the user to invent labels. These are local record labels,

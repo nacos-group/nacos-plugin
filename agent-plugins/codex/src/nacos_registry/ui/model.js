@@ -44,6 +44,28 @@ globalThis.NacosModel = (() => {
     mcp: [['tools', '查看工具'], ['probe', '连接诊断'], ['connect', '更新连接设置…'], ['remove', '解除接入…']],
     agent: [['overview', '查看能力'], ['compose', '发起任务…'], ['task', '查看当前任务'], ['connect', '更新连接设置…'], ['remove', '解除接入…']]
   }[type] || []);
+  function verificationSummary(v) {
+    if (!v) return [];
+    const lines = [`核对版本：${v.version} · 远端状态：${label(v.remoteStatus)}`];
+    if (v.normalizedVersionFields?.length) lines.push('已识别服务端的预期版本回写：' + v.normalizedVersionFields.join('、'));
+    if (v.bodyChanged) lines.push('SKILL.md 正文存在差异');
+    if (v.metadataFields?.length) lines.push('元数据变化：' + v.metadataFields.join('、'));
+    if (v.unexpectedVersionFields?.length) lines.push('版本字段与核对版本不符：' + v.unexpectedVersionFields.join('、'));
+    for (const [key, title] of [['added', '新增文件'], ['removed', '缺少文件'], ['modified', '内容变化']]) {
+      if (v.fileCounts?.[key]) lines.push(`${title}（${v.fileCounts[key]}）：${(v.files?.[key] || []).join('、')}`);
+    }
+    if (v.truncated) lines.push('差异较多，仅展示部分文件和字段；总数已保留。');
+    lines.push(v.matches ? '内容已核对一致。' : '请核实原操作的确切版本与上述差异后再次核对；不要通过重复上传清除未知结果。');
+    return lines;
+  }
+  function publicationSummary(r) {
+    return ({online_without_review_record: '版本已上线，未返回审核记录；不要将直接发布描述为审核通过。',
+      review_pending: '审核流程正在运行，等待该版本的审核结果。',
+      review_approved: r.status === 'online' ? '该版本审核通过并已上线。' : '该版本审核通过，可继续已授权的发布。',
+      review_rejected: '该版本审核被拒绝，请处理审核结果；不能按无审核流程直接发布。',
+      review_failed: '审核流程运行失败，请核对流程与实际版本状态；不能按未启用流程处理。',
+      review_unverified: '尚未核实该版本的审核结果，请刷新后确认。'})[r.publicationPath] || '';
+  }
   const newSearch = () => ({query: '', type: '', items: [], cursor: null, submitted: false, error: null, loading: false, applied: null});
   class Workspace {
     constructor() {
@@ -109,5 +131,5 @@ globalThis.NacosModel = (() => {
       try { return await task(); } finally { this.busy.delete(key); }
     }
   }
-  return {Workspace, types, label, action, identity, append, connectedMatches, terminal, canCancel, canPublish, menu};
+  return {verificationSummary, publicationSummary, Workspace, types, label, action, identity, append, connectedMatches, terminal, canCancel, canPublish, menu};
 })();

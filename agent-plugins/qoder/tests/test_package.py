@@ -157,8 +157,8 @@ class BuildContractTests(unittest.TestCase):
                     "logo": "./assets/nacos-icon.png",
                     "skills": "./skills/", "mcpServers": "./.mcp.json"}
         mcp = {"mcpServers": {"nacos-ai-registry": {"command": "python3",
-               "args": ["${QODER_PLUGIN_ROOT}/server/nacos-qoder.pyz", "serve"]}}}
-        fixture = {".qoder-plugin/plugin.json": json.dumps(manifest), ".mcp.json": json.dumps(mcp),
+               "args": ["${QODER_PLUGIN_ROOT}/server/launch.py", "serve"]}}}
+        fixture = {"scripts/launch.py": (Path(__file__).resolve().parents[1] / "scripts/launch.py").read_text(), ".qoder-plugin/plugin.json": json.dumps(manifest), ".mcp.json": json.dumps(mcp),
                    ".gitignore": "dist/\n", "requirements-build.txt": "PyYAML==6.0.3\n",
                    "README.md": "# Fixture adapter README\n",
                    "specs/compatibility.json": "{}", "src/nacos_qoder/__init__.py": '__version__ = "' + VERSION + '"\n',

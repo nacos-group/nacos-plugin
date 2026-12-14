@@ -292,3 +292,29 @@ test('bridge keeps structured conflict and uncertain operation evidence',async()
  await assert.rejects(p,e=>e.kind==='conflict'&&e.value.conflict.requiresBind);
  p=f.bridge.call('apply');r=f.outgoing.at(-1);f.reply({jsonrpc:'2.0',id:r.id,result:{isError:true,structuredContent:{id:'op',status:'result_unknown'}}});assert.equal((await p).id,'op');
 });
+
+test('connection diagnostics map actual transport errors without leaking response content',()=>{
+ for(const [error,key] of [[{kind:'connection'},'networkError'],[{kind:'network'},'networkError'],
+   [{kind:'authentication'},'authenticationError'],[{kind:'permission'},'permissionError'],
+   [{kind:'not_found',value:{httpStatus:404}},'apiPathError'],[{kind:'protocol'},'apiResponseError']]) {
+   assert.equal(S.problem(error),key);assert.notEqual(S.t(key,'zh-CN'),key);assert.notEqual(S.t(key,'en-US'),key);
+ }
+ const error={kind:'http',value:{httpStatus:404,message:'SECRET_SENTINEL'}};
+ assert.equal(S.problem(error),'apiPathError');assert.ok(!S.t(S.problem(error),'zh-CN').includes('SECRET_SENTINEL'));
+ assert.equal(S.problem({kind:'conflict'}),'changedContext');
+});
+test('upload recovery explains normalized versions and real differences separately',()=>{
+ const v={version:'1.0.1',remoteStatus:'online',matches:false,bodyChanged:true,metadataFields:['metadata.owner'],
+   normalizedVersionFields:['metadata.version'],unexpectedVersionFields:[],files:{added:['extra.txt']},fileCounts:{added:1}};
+ const text=M.verificationSummary(v).join('\n');
+ assert.ok(text.includes('1.0.1'));assert.ok(text.includes('正文'));assert.ok(text.includes('metadata.owner'));
+ assert.ok(text.includes('extra.txt'));assert.ok(text.includes('不要通过重复上传'));
+ assert.deepEqual(M.verificationSummary(null),[]);
+ assert.ok(M.verificationSummary({...v,matches:true,bodyChanged:false,metadataFields:[],files:{},fileCounts:{}}).at(-1).includes('一致'));
+});
+test('publication results distinguish direct online, approved, rejected and failed pipelines',()=>{
+ assert.ok(M.publicationSummary({publicationPath:'online_without_review_record',status:'online'}).includes('未返回审核记录'));
+ assert.ok(M.publicationSummary({publicationPath:'review_approved',status:'online'}).includes('审核通过'));
+ assert.ok(M.publicationSummary({publicationPath:'review_failed',status:'online'}).includes('运行失败'));
+ assert.ok(M.publicationSummary({publicationPath:'review_rejected',status:'reviewed'}).includes('被拒绝'));
+});

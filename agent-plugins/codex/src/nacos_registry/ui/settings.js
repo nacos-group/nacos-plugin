@@ -26,9 +26,7 @@ globalThis.NacosSettings = (() => {
     }
     const scopes = p => h('div', {class: 'scope-tags', 'aria-label': t('uses')}, M.scopes.filter(key => p.allowedOperations.includes(key))
       .map(key => h('span', {class: 'badge', title: t(key + 'Help')}, t(key))));
-    const problem = error => ({authentication: 'authenticationError', permission: 'permissionError', network: 'networkError',
-      credential_store: 'credentialError', credential_missing: 'refill', credential_scope: 'scopeError',
-      secure_store_unavailable: 'localUnavailable', credential_channel: 'channelError', credential_envelope: 'channelError', credential_crypto: 'encryptionError', credential_session: 'refill', conflict: 'changedContext'})[error.kind] || 'requestError';
+    const problem = M.problem;
     function advancedSummary(p) {
       return h('details', {class: 'settings-advanced'}, h('summary', {}, t('advanced')),
         help(t('advancedHelp')), pairs([[t('connectionId'), p.id], [t('identityId'), p.identityId], [t('config'), p.codexConfig || t('unset')]]),

@@ -5,13 +5,14 @@
 把 Nacos AI Registry 接入本地 Qoder：在普通任务中发现并复用注册中心里的 Skill、
 MCP 工具和远端 Agent，也能把本地技能上传、发布和显式更新。
 
-本适配位于 `agent-plugins/qoder/`，当前版本 `0.1.1`。它独立构建和分发，不进入根 Maven
-构建，不复制 JAR 到 Nacos Server，也不依赖 `agent-plugins/codex/` 的任何源码或状态路径。
-本版修复 FIX01 上传冲突误报，并增加覆盖主要功能的真实 Nacos 集成测试。
-从 0.1.0 升级时，缺少内容基线的旧提交/发布计划需重新生成；实际宿主安装、系统钥匙串及
-同会话加载仍待逐项验收。变更和升级提示见
-[0.1.1 发行说明](https://github.com/nacos-group/nacos-plugin/blob/develop/agent-plugins/release-notes/0.1.1.md)，
-已发布附件以 [GitHub Releases](https://github.com/nacos-group/nacos-plugin/releases)为准。
+本适配位于 `agent-plugins/qoder/`，当前源码版本 `0.1.2`，正在准备发布。它独立构建和分发，
+不进入根 Maven 构建，不复制 JAR 到 Nacos Server，也不依赖 Codex 的源码或状态路径。
+本版修复版本回写的上传误报、未知结果核对、可选审核流程说明、Python 启动与连接诊断。
+从 0.1.1 升级保留配置、凭据引用和已有资源。
+
+完整变更见 [0.1.2 发行说明](https://github.com/nacos-group/nacos-plugin/blob/develop/agent-plugins/release-notes/0.1.2.md)
+及仓库 `agent-plugins/specs/0.1.2-verification.md`，已发布附件以
+[GitHub Releases](https://github.com/nacos-group/nacos-plugin/releases)为准。
 
 | 内容 | 入口 |
 | --- | --- |
@@ -20,6 +21,7 @@ MCP 工具和远端 Agent，也能把本地技能上传、发布和显式更新�
 | Qoder 适配选择与边界 | [专属规范](specs/README.md) |
 | 逐项能力、证据与未通过项 | [兼容记录](specs/compatibility.json) |
 | 历史开发预览与逐版本验证 | [开发预览记录](specs/development-preview.md) |
+
 
 ## 能做什么
 
@@ -248,3 +250,15 @@ qoder/
 
 当前仍待完成的验收项（真实新会话的发现触发与询问渲染、同会话加载、真实钥匙串与 Nacos、
 带配置和资源的卸载清理）逐项记录在 [兼容记录](specs/compatibility.json)，不继承 Codex 的结论。
+
+## 0.1.2 启动诊断
+
+宿主清单先用 `python3` 执行包内 `server/launch.py`，再检查并选择有 `tomllib`、`fcntl` 的
+Python 3.11+。macOS 桌面 PATH 未包含 Homebrew 时，也检查 `/opt/homebrew/bin` 与
+`/usr/local/bin`；不下载解释器，不修改宿主 PATH。宿主仍需能启动一个 Python 3。
+在解压后的安装包根目录执行 `python3 server/launch.py --check-runtime`，可查看实际选中的解释器。
+没有兼容解释器时，错误指引写入宿主 MCP 启动日志；页面尚未启动，不能保证显示该错误。
+原生 Windows 仍不受支持。
+
+连接检查的 404 提示核对 API 端口、Context Path（通常为 `/nacos`）与服务端 API 版本；
+网络、认证、权限错误分别给出建议。检查不会自动换地址携带凭据重试，秘密输入仍走安全录入流程。

@@ -85,12 +85,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert "env" not in native and "NACOS_PLUGIN_HOME" in native["env_vars"]
     assert "CODEX_HOME" in native["env_vars"]
     assert all(name == "CODEX_HOME" or re.fullmatch(r"NACOS_PLUGIN_[A-Z_]+", name) for name in native["env_vars"])
+    assert native["args"] == ["${PLUGIN_ROOT}/server/launch.py", "serve"]
+    assert (folder / "server/launch.py").read_bytes() == (folder / "codex/scripts/launch.py").read_bytes()
     check_document_links(folder)
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "NACOS_PLUGIN_HOME")}
-    result = subprocess.run([sys.executable, "-I", "-S", str(folder / "server/nacos-registry.pyz"), "--state-dir", str(folder / "state"), "status"], cwd=folder, env=env, check=True, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, "-I", "-S", str(folder / "server/launch.py"), "--state-dir", str(folder / "state"), "status"], cwd=folder, env=env, check=True, capture_output=True, text=True)
     assert json.loads(result.stdout)["profile"] is None
     calls = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
-    result = subprocess.run([sys.executable, "-I", "-S", str(folder / "server/nacos-registry.pyz"), "--state-dir", str(folder / "state"), "serve"], input="\n".join(map(json.dumps, calls)) + "\n", cwd=folder, env=env, check=True, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, "-I", "-S", str(folder / "server/launch.py"), "--state-dir", str(folder / "state"), "serve"], input="\n".join(map(json.dumps, calls)) + "\n", cwd=folder, env=env, check=True, capture_output=True, text=True)
     responses = [json.loads(x) for x in result.stdout.splitlines()]
     assert responses[0]["result"]["serverInfo"]["version"] == version
     assert isinstance(responses[0]["result"].get("instructions"), str) and responses[0]["result"]["instructions"].strip()
@@ -103,7 +105,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(ui_tools) == len({t["_meta"]["ui"]["resourceUri"] for t in ui_tools}) == 2
     for i, tool in enumerate(ui_tools, 3):
         calls.append({"jsonrpc": "2.0", "id": i, "method": "resources/read", "params": {"uri": tool["_meta"]["ui"]["resourceUri"]}})
-    result = subprocess.run([sys.executable, "-I", "-S", str(folder / "server/nacos-registry.pyz"), "--state-dir", str(folder / "state"), "serve"], input="\n".join(map(json.dumps, calls)) + "\n", cwd=folder, env=env, check=True, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, "-I", "-S", str(folder / "server/launch.py"), "--state-dir", str(folder / "state"), "serve"], input="\n".join(map(json.dumps, calls)) + "\n", cwd=folder, env=env, check=True, capture_output=True, text=True)
     for tool, line in zip(ui_tools, result.stdout.splitlines()[-2:]):
         page = json.loads(line)["result"]["contents"][0]
         assert page["mimeType"] == "text/html;profile=mcp-app" and "Nacos 资源中心" in page["text"]
@@ -155,10 +157,12 @@ with tempfile.TemporaryDirectory() as folder:
         archive.extractall(folder)
     assert (folder / "codex/plugin.json").is_file()
     assert (folder / "specs/functional-spec.md").is_file()
+    assert (folder / "codex/scripts/launch.py").is_file()
     check_document_links(folder)
     subprocess.run([sys.executable, "scripts/build.py"], cwd=folder / "codex", env=env, check=True, capture_output=True, text=True)
     rebuilt = folder / "codex/dist/nacos-ai-registry"
     check_skills(rebuilt)
+    assert (rebuilt / "server/launch.py").read_bytes() == (folder / "codex/scripts/launch.py").read_bytes()
     assert (rebuilt / "server/nacos-registry.pyz").read_bytes() == runtime
     for relative, data in packaged_icons.items():
         assert (rebuilt / relative).read_bytes() == data

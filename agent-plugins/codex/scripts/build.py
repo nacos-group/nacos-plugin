@@ -62,6 +62,7 @@ def build():
         shutil.copytree(ROOT / "skills", bundle / "skills")
         shutil.copytree(ROOT / "assets", bundle / "assets")
         (bundle / "server").mkdir()
+        shutil.copy(ROOT / "scripts/launch.py", bundle / "server/launch.py")
         # Fixed metadata and sorted members yield repeatable archives across build times.
         with zipfile.ZipFile(bundle / "server/nacos-registry.pyz", "w", zipfile.ZIP_DEFLATED) as archive:
             for file in sorted(app.rglob("*")):

@@ -414,9 +414,9 @@
     setDetail({kind: 'result', resource: x, value, action: 'verify'});
   }
   function resultDetail(d, box) {
-    const v = d.value, failure = ['failed', 'result_unknown', 'recovery_required'].includes(v.status), r = v.result || v;
-    const title = failure ? M.label(v.status) : ({install: d.updated ? '技能已更新' : '技能已安装', uninstall: '技能已卸载', mcp_config: '连接配置已保存', bind_agent: d.updated ? '接入设置已更新' : 'Agent 已接入', disconnect: '已解除接入', verify: '文件与访问检查通过', submit: r.status === 'reviewing' ? '审核中' : r.status === 'online' ? '版本已发布' : '版本提交结果', publish: '版本已发布'})[d.action] || '操作结果';
-    const explanation = failure ? v.error?.message || '无法确认结果，请先核对已有操作，不要重复提交。' : ({
+    const v = d.value, r = v.result || v, failure = ['failed', 'result_unknown', 'recovery_required'].includes(v.status) || r.needsAttention;
+    const title = failure ? (r.needsAttention ? '需要核对审核结果' : M.label(v.status)) : ({install: d.updated ? '技能已更新' : '技能已安装', uninstall: '技能已卸载', mcp_config: '连接配置已保存', bind_agent: d.updated ? '接入设置已更新' : 'Agent 已接入', disconnect: '已解除接入', verify: '文件与访问检查通过', submit: r.status === 'reviewing' ? '审核中' : r.status === 'online' ? '版本已发布' : '版本提交结果', publish: '版本已发布'})[d.action] || '操作结果';
+    const explanation = r.publicationPath ? M.publicationSummary(r) : failure ? v.error?.message || '无法确认结果，请先核对已有操作，不要重复提交。' : ({
       install: '文件写入完成。仍需确认 Codex 已加载此版本。', verify: '受管文件与远端读取已检查。此次检查不改变 Codex 加载状态。',
       uninstall: '仅移除受管技能文件，Nacos 资源和其他技能保留。', mcp_config: '待 Codex 刷新；尚未验证当前对话加载。连接诊断是下一项独立操作。',
       bind_agent: '服务引用与独立认证已保存，尚未发送任务。', disconnect: typeOf(d.resource) === 'agent' ? '本地绑定已移除。已发送的任务继续按远端状态运行。' : '受管连接已移除。远端服务保留，Codex 可能仍需刷新。',
@@ -424,6 +424,7 @@
     })[d.action];
     add(box, U.summary(title, explanation, failure ? 'warning' : 'good'),
       kv([['实际版本', r.version], ['目标', r.target || r.endpoint?.url], ['可见性', visibility(r.visibility)]]));
+    if (v.verification) add(box, h('section', {}, h('h3', {}, '内容核对'), M.verificationSummary(v.verification).map(line => h('p', {}, line))));
     const actions = U.actions();
     if (failure) add(actions, button('查看待处理操作', () => { selectedOperation = null; model.enter('operations', scrollY); render(); }));
     if (!failure && ['mcp_config', 'bind_agent'].includes(d.action)) {
@@ -702,11 +703,19 @@
     add(main, badge(M.label(op.status)), kv([['操作', M.action(op.action)], ['资源', op.ref?.name || op.target?.name]]),
       h('p', {}, ['result_unknown', 'running'].includes(op.status) ? '结果尚未确认，不应重新发起同一写操作。' : '记录反映已核实的操作结果。'),
       button('刷新记录', () => inspect(op.id)));
+    if (op.expectedVersion) add(main, h('p', {}, '原操作目标版本：' + op.expectedVersion));
+    if (op.verification) add(main, h('section', {}, h('h3', {}, '内容核对与恢复'), M.verificationSummary(op.verification).map(line => h('p', {}, line))));
     if (['upload', 'submit', 'publish'].includes(op.action) && ['running', 'result_unknown'].includes(op.status)) add(main, form([
-      op.action === 'upload' ? field('服务端实际版本（可选）', 'version', '', {placeholder: '草稿已离开编辑态时，填写待核对的确切版本'}) : null,
+      op.action === 'upload' ? field('服务端实际版本（可选）', 'version', '', {placeholder: '默认核对原目标版本；仅在已核实实际版本不同时填写'}) : null,
       h('p', {class: 'muted'}, '只读取服务端状态与内容，不重新发送写入。无法匹配时仍保留未知状态。')
     ], '核对远端结果', async data => {
-      selectedOperation = await mutation('reconcile', {operationId: op.id, ...(data.get('version')?.trim() ? {version: data.get('version').trim()} : {})}); render();
+      try {
+        selectedOperation = await mutation('reconcile', {operationId: op.id, ...(data.get('version')?.trim() ? {version: data.get('version').trim()} : {})});
+      } catch (error) {
+        selectedOperation = await call('inspect_operation', {operationId: op.id});
+        notify(selectedOperation.verification?.matches === false ? '内容仍有差异，请查看核对摘要；原操作仍为未知结果。' : readable(error), true);
+      }
+      render();
     }, {}, 'develop'));
     if ((op.backup || op.configBackup || op.afterHashes) && ['recovery_required', 'failed', 'completed'].includes(op.status)) add(main, actionButton('恢复之前的本地状态…', event => {
       U.confirm(event.currentTarget, '恢复本地状态？', h('p', {}, '仅恢复有证据的受管文件或配置；不撤回远端上传或发布。文件发生额外修改时会拒绝恢复。'), '确认恢复', async () => { selectedOperation = await mutation('recover', {operationId: op.id}); render(); });

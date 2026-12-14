@@ -3,7 +3,7 @@
     "nacos-ai-registry": {
       "command": "python3",
       "args": [
-        "${PLUGIN_ROOT}/server/nacos-registry.pyz",
+        "${PLUGIN_ROOT}/server/launch.py",
         "serve"
       ],
       "cwd": "${PLUGIN_ROOT}",
