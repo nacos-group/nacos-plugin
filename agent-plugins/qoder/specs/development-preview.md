@@ -2,6 +2,11 @@
 
 # Qoder 开发预览记录
 
+0.1.2 开发候选使用 `0.1.2-dev.1`，修复版本回写校验、可选 pipeline 发布说明、
+原版本核对、Python 启动选择与连接诊断。自动验证结果见仓库
+`agent-plugins/specs/0.1.2-verification.md`；后文 dev.6～dev.8 等为历史记录。
+
+
 本页保留原 Agent 总览中的 Qoder 开发预览与逐版本验证记录，已包含 PR #186 的更新；
 版本描述属于各自记录时间，当前适配边界见[规范索引](README.md)及[兼容记录](compatibility.json)。
 当前的安装入口、初始化步骤、源码结构与构建命令以本适配的 [README](../README.md) 为准，

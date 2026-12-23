@@ -20,6 +20,7 @@ from .remote import RemoteMixin
 from .discovery import DiscoveryMixin
 from .store import Store, atomic_write, digest, new_id, safe_path
 from .transport import checked_url
+from .verification import compare_upload, semantic
 
 SCOPES = {"read", "develop", "publish", "install", "call"}
 
@@ -35,16 +36,6 @@ def governance(meta):
         "versions": [{k: v for k, v in x.items() if k not in ("downloadCount", "updateTime")} for x in meta.get("versions", [])]}
 
 
-def semantic(files):
-    """The server normalizes frontmatter version/formatting; compare content semantics."""
-    value = dict(files)
-    md = value.pop("SKILL.md").decode()
-    match = re.match(r"\A---\r?\n.*?\r?\n---(?:\r?\n|$)", md, re.S)
-    meta = package.metadata(files["SKILL.md"])
-    meta.pop("version", None)
-    return {"files": package.hashes(value), "metadata": meta, "body": md[match.end():].strip()}
-
-
 def review_summary(value):
     if not value:
         return None
@@ -53,6 +44,24 @@ def review_summary(value):
         return {"status": value.get("status", "unknown"), "checks": [{"nodeId": x.get("nodeId"), "passed": x.get("passed")} for x in value.get("pipeline", [])]}
     except (ValueError, TypeError, AttributeError):
         return {"status": "unknown"}
+
+
+def publication_result(version):
+    """Report review evidence, including failed pipelines, independently from online state."""
+    review = review_summary(version.get("publishPipelineInfo"))
+    review_status = (review or {}).get("status")
+    if review_status in ("REJECTED", "FAILED"):
+        path = "review_rejected" if review_status == "REJECTED" else "review_failed"
+    elif review_status == "APPROVED":
+        path = "review_approved"
+    elif str(version["status"]).lower() == "reviewing":
+        path = "review_pending"
+    elif str(version["status"]).lower() == "online" and not review:
+        path = "online_without_review_record"
+    else:
+        path = "review_unverified"
+    return {"review": review, "publicationPath": path,
+            "needsAttention": path in ("review_rejected", "review_failed", "review_unverified")}
 
 
 def file_changes(before, after):
@@ -178,7 +187,18 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
 
     def diagnose(self):
         r = self.registry()
-        result = r.search(query="", limit=1)
+        try:
+            result = r.search(query="", limit=1)
+        except PluginError as exc:
+            messages = {
+                "not_found": "Nacos resource API was not found. Check the API port, Context Path (often /nacos) and supported server API version; do not change credentials based on a 404 alone.",
+                "connection": "Cannot reach Nacos. Check the configured address, network, TLS trust and whether the service is running.",
+                "authentication": "Nacos authentication failed. Check saved credentials or the referenced environment variables.",
+                "permission": "Nacos denied resource access. Check this identity's namespace and read permissions.",
+                "protocol": "Nacos did not return the expected API response. Check the API address, Context Path and server version.",
+                "unsupported": "This Nacos API is unavailable. Check the API endpoint and supported server version.",
+            }
+            raise PluginError(exc.kind, messages.get(exc.kind, exc.message), **exc.details) from None
         return {"clientRead": "passed", "adminWrite": "not_probed", "resourceCount": len(result.get("items", [])), "checkedAt": time.time()}
 
     def search(self, **kwargs):
@@ -318,7 +338,7 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
                          precheck=check, action="OVERWRITE_DRAFT" if code == "DRAFT_EXISTS" else "CREATE_DRAFT",
                          targetVersion=editing if code == "DRAFT_EXISTS" else check.get("targetVersion"),
                          changes=file_changes(baseline, package.hashes(files)),
-                         bindingId=binding_key, commitMessage=commitMessage, effects=["upload draft", "does not submit or publish"],
+                         bindingId=binding_key, bindingBaseline=digest(binding), commitMessage=commitMessage, effects=["upload draft", "does not submit or publish"],
                          visibility=before.get("scope", "server_default_unknown") if before else "server_default_unknown")
 
     def upload_preview(self, scanId, candidateId):
@@ -360,6 +380,9 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
         if version:
             content = package.unpack(r.draft_zip(name, version))
             result.update(version=version, hashes=package.hashes(content))
+            selected = next((item for item in meta.get("versions", []) if item["version"] == version), None)
+            if selected:
+                result.update(status=selected["status"], **publication_result(selected))
         return result
 
     def publish_plan(self, name, version, action):
@@ -377,7 +400,9 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
         return self.plan(action, self.reference("skill", name), version=version, remoteBaseline=governance(meta),
                          contentHashes=content_hashes,
                          visibility=meta["scope"], currentStatus=selected["status"],
-                         effects=["May become online immediately without a matching pipeline" if action == "submit" else "Publish only after server review checks"])
+                         publicationFlow={"pipeline": "optional", "withPipeline": "review", "withoutPipeline": "direct_publish"},
+                         effects=["Submit to the configured review pipeline, or publish directly when none is enabled (normal publication flow)"
+                                  if action == "submit" else "Publish the version with verified review approval"])
 
     def apply(self, planId):
         p = self.data["plans"].get(planId)
@@ -416,19 +441,23 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
         data = self.store.artifact(p["snapshot"]).read_bytes()
         require(package.hashes(package.unpack(data)) == p["localHashes"], "Upload snapshot changed", "conflict")
         require(bool(p["targetVersion"]), "Precheck did not resolve a target version", "protocol")
+        operation["expectedVersion"] = p["targetVersion"]
+        self.store.save()
         returned = r.upload(data, p["action"], p["targetVersion"], p["commitMessage"])
         require(returned == name, "Upload returned an unexpected resource; reconcile manually", "result_unknown")
         try:
             meta = r.skill_meta(name)
-            version = meta.get("editingVersion")
-            require(bool(version), "Upload completed but draft version cannot be verified", "result_unknown")
-            remote = package.unpack(r.draft_zip(name, version))
-            require(semantic(remote) == semantic(package.unpack(data)), "Uploaded draft differs from planned content", "result_unknown")
+            version = p["targetVersion"]
+            selected = next((x for x in meta.get("versions", []) if x["version"] == version), None)
+            require(selected, "Upload sent; planned version is not available for verification", "result_unknown")
+            remote = self.verify_upload(p, operation, r, version, selected["status"])
         except PluginError as exc:
-            raise PluginError("result_unknown", "Upload sent; verify exact draft before retry", cause=exc.kind) from None
+            raise PluginError("result_unknown", "Upload sent; inspect this operation and reconcile its exact version without uploading again",
+                              cause=exc.kind, expectedVersion=p["targetVersion"],
+                              **({"verification": operation["verification"]} if operation.get("verification") else {})) from None
         self.data["bindings"][p["bindingId"]] = {"id": p["bindingId"], "path": p["localPath"], "context": p["context"],
               "ref": p["ref"], "policy": "explicit", "localHashes": p["localHashes"], "remoteVersion": version, "remoteHashes": package.hashes(remote), "basePublishedVersion": ((p["remoteBaseline"] or {}).get("labels") or {}).get("latest")}
-        return {"ref": p["ref"], "version": version, "status": "draft", "visibility": meta.get("scope", "unknown"), "consumerVerified": False}
+        return {"ref": p["ref"], "version": version, "status": selected["status"], "visibility": meta.get("scope", "unknown"), "consumerVerified": False}
 
     def apply_submit(self, p, operation):
         return self.apply_lifecycle(p)
@@ -451,7 +480,7 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
         except PluginError:
             raise PluginError("result_unknown", "Lifecycle request sent; exact version state is unverified") from None
         result = {"ref": p["ref"], "version": p["version"], "status": version["status"], "visibility": meta.get("scope"), "consumerVerified": False,
-                  "review": review_summary(version.get("publishPipelineInfo"))}
+                  **publication_result(version)}
         if str(version["status"]).lower() == "online":
             try:
                 resolved, _, data = r.download(name, p["version"])
@@ -524,6 +553,19 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
         del self.data["installations"][p["installationId"]]
         return {"status": "uninstalled", "remoteChanged": False}
 
+    def verify_upload(self, plan, operation, registry, version, status):
+        local = package.unpack(self.store.artifact(plan["snapshot"]).read_bytes())
+        require(package.hashes(local) == plan["localHashes"], "Original upload snapshot changed", "conflict")
+        remote = package.unpack(registry.draft_zip(plan["ref"]["name"], version))
+        comparison = compare_upload(local, remote, version)
+        operation["verification"] = {**comparison, "remoteStatus": status, "checkedAt": time.time(),
+                                     "nextAction": "verified" if comparison["matches"] else "inspect_differences_then_reconcile_exact_version"}
+        self.store.save()
+        if not comparison["matches"]:
+            raise PluginError("result_unknown", "Remote content differs; inspect the file/metadata summary and verify the exact version; do not upload again",
+                              verification=operation["verification"])
+        return remote
+
     def reconcile(self, operationId, version=None):
         op = self.data["operations"].get(operationId)
         require(op and op["status"] in ("running", "result_unknown"), "Only unresolved remote operations can be reconciled")
@@ -532,21 +574,29 @@ class Service(RemoteMixin, CredentialMixin, DiscoveryMixin):
         require(p["kind"] in ("upload", "submit", "publish"), "No safe automatic reconciliation for this operation", "unsupported")
         r = self.registry("develop")
         meta = r.skill_meta(p["ref"]["name"])
-        actual = version or (meta.get("editingVersion") if p["kind"] == "upload" else p["version"])
+        # The current editing version may belong to a later operation. Never guess it.
+        actual = version or (op.get("expectedVersion") or p.get("targetVersion") if p["kind"] == "upload" else p["version"])
         require(actual, "Select the exact server version to compare; outcome remains unknown", "result_unknown")
         item = next((x for x in meta.get("versions", []) if x["version"] == actual), None)
         require(item, "Version unavailable; outcome remains unknown", "result_unknown")
         if p["kind"] == "upload":
-            remote = package.unpack(r.draft_zip(p["ref"]["name"], actual))
-            local = package.unpack(self.store.artifact(p["snapshot"]).read_bytes())
-            require(semantic(remote) == semantic(local), "Remote content does not match the attempted upload", "result_unknown")
-            self.data["bindings"][p["bindingId"]] = {"id": p["bindingId"], "path": p["localPath"], "context": p["context"], "ref": p["ref"],
-                "policy": "explicit", "localHashes": p["localHashes"], "remoteVersion": actual, "remoteHashes": package.hashes(remote),
-                "basePublishedVersion": ((p["remoteBaseline"] or {}).get("labels") or {}).get("latest")}
+            remote = self.verify_upload(p, op, r, actual, item["status"])
+            current_binding = self.data["bindings"].get(p["bindingId"], {})
+            # Resolving an old operation must not roll back a newer successful binding.
+            update_binding = (digest(current_binding) == p["bindingBaseline"] if "bindingBaseline" in p
+                              else not current_binding or current_binding.get("remoteVersion") == actual)
+            op["bindingUpdated"] = update_binding
+            if update_binding:
+                self.data["bindings"][p["bindingId"]] = {"id": p["bindingId"], "path": p["localPath"], "context": p["context"], "ref": p["ref"],
+                    "policy": "explicit", "localHashes": p["localHashes"], "remoteVersion": actual, "remoteHashes": package.hashes(remote),
+                    "basePublishedVersion": ((p["remoteBaseline"] or {}).get("labels") or {}).get("latest")}
         else:
             expected = ("reviewing", "reviewed", "online") if p["kind"] == "submit" else ("online",)
             require(actual == p["version"] and item["status"] in expected, "Lifecycle transition cannot be confirmed", "result_unknown")
         op.update(status="completed", reconciled=True, result={"ref": p["ref"], "version": actual, "status": item["status"], "visibility": meta.get("scope")})
+        if p["kind"] in ("submit", "publish"):
+            op["result"].update(publication_result(item))
+        op.pop("error", None)
         p["status"] = "completed"
         self.store.save()
         return op

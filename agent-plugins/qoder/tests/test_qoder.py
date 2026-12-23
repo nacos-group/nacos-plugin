@@ -772,12 +772,13 @@ class QoderTests(unittest.TestCase):
         with patch.object(self.remote, "search", side_effect=search) as probe:
             with self.assertRaises(PluginError) as caught:
                 self.call("diagnose")
-        self.assertIs(caught.exception, failure)
+        self.assertEqual(caught.exception.kind, failure.kind)
+        self.assertIn("credentials", caught.exception.message)
         probe.assert_called_once_with(query="", limit=1)
         result = self.call("status")["diagnosis"]
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["clientRead"], "failed")
-        self.assertEqual(result["error"], failure.result())
+        self.assertEqual(result["error"], caught.exception.result())
         self.assertGreaterEqual(result["checkedAt"], result["startedAt"])
         self.assertEqual(Service(Store(self.service.store.root), lambda *_: self.remote).invoke("status")["diagnosis"], result)
         self.assertEqual(self.remote.calls, [])
@@ -1039,7 +1040,7 @@ class QoderTests(unittest.TestCase):
             self.assertEqual(json.loads(result["content"][0]["text"])["error"], "authentication")
             diagnosis = self.call("status")["diagnosis"]
             self.assertEqual(diagnosis["status"], "failed")
-            self.assertEqual(diagnosis["error"]["message"], "HTTP request rejected; response content omitted")
+            self.assertIn("credentials", diagnosis["error"]["message"])
             self.assertNotIn(secret, sink.getvalue())
             self.assertNotIn(secret, self.service.store.file.read_text())
 
@@ -1076,7 +1077,7 @@ class QoderTests(unittest.TestCase):
                 self.assertNotIn(".env", name)
             manifest = json.loads(inputs["qoder/.mcp.json"])
             server = manifest["mcpServers"]["nacos-ai-registry"]
-            self.assertEqual(server["args"], ["${QODER_PLUGIN_ROOT}/server/nacos-qoder.pyz", "serve"])
+            self.assertEqual(server["args"], ["${QODER_PLUGIN_ROOT}/server/launch.py", "serve"])
             self.assertNotIn("env", server)
             self.assertNotIn("headers", server)
             self.assertEqual(json.loads(inputs["qoder/.qoder-plugin/plugin.json"])["mcpServers"], "./.mcp.json")
@@ -1256,7 +1257,12 @@ class QoderTests(unittest.TestCase):
         self.assert_rejected_without_save("apply", {"planId": plan["id"]})
         remote_content = self.remote.content
         self.remote.content = skill("Not the attempted upload.")
-        self.assert_rejected_without_save("reconcile", {"operationId": unknown["id"]}, "result_unknown")
+        with self.assertRaises(PluginError) as mismatch:
+            self.call("reconcile", operationId=unknown["id"])
+        self.assertEqual(mismatch.exception.kind, "result_unknown")
+        self.assertTrue(self.call("inspect_operation", operationId=unknown["id"])["verification"]["bodyChanged"])
+        self.assertEqual(self.call("status")["bindings"], [])
+        self.assertEqual(self.remote.calls.count("upload"), 1)
         self.assertEqual(self.call("inspect_operation", operationId=unknown["id"])["status"], "result_unknown")
         self.remote.content = remote_content
         result = self.call("reconcile", operationId=unknown["id"], version="1.0.0")

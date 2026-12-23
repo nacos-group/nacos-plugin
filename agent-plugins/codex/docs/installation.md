@@ -144,7 +144,8 @@ profile 的 `usernameEnv`、`passwordEnv`、`tokenEnv` 使用对应变量名。�
 CLI 与 MCP 使用同一核心和状态，可通过以下方式做无副作用检查：
 
 ```sh
-python3 server/nacos-registry.pyz --state-dir /absolute/private/state status
+python3 server/launch.py --check-runtime
+python3 server/launch.py --state-dir /absolute/private/state status
 ```
 
 CLI 的动作参数从 `--input /absolute/path/arguments.json` 或 `--input -` 读取，格式与同名
@@ -154,3 +155,5 @@ MCP 工具一致。不要在参数文件中放秘密值。传输或进程失败�
 升级后保留状态目录。卸载插件使用应用支持的 remove/uninstall 流程；这不会删除远端资源。
 如不再保留页面凭据，在卸载前从设置中清除并保存；插件卸载不会自动删除系统钥匙串记录。
 本地托管 Skill 与 MCP 连接应先按归属单独解除，不要删除整个个人 Skill 或 Codex 配置目录。
+
+以上 launcher 命令适用于 0.1.2 及后续版本。0.1.1 安装包没有 `server/launch.py`，需显式使用兼容的 Python 3.11+ 执行 `server/nacos-registry.pyz`。

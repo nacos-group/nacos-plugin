@@ -147,11 +147,11 @@ def check_manifest(entries, version, prefix=""):
             "Unexpected/user MCP configuration included")
     server = config["mcpServers"]["nacos-ai-registry"]
     require(server.get("command") == "python3"
-            and server.get("args") == ["${QODER_PLUGIN_ROOT}/server/nacos-qoder.pyz", "serve"],
+            and server.get("args") == ["${QODER_PLUGIN_ROOT}/server/launch.py", "serve"],
             "MCP launch command must use the Qoder placeholder and independent zipapp")
     require(set(server) <= {"command", "args", "timeout"}, "MCP configuration contains private env/cwd/credentials")
     require([text for text in strings(config) if "${" in text or "{{" in text]
-            == ["${QODER_PLUGIN_ROOT}/server/nacos-qoder.pyz"], "Unexpected MCP placeholder")
+            == ["${QODER_PLUGIN_ROOT}/server/launch.py"], "Unexpected MCP placeholder")
 
 
 def isolated_env(home):
@@ -233,9 +233,10 @@ def check_packages(archive_path, source_path):
                      if name.startswith("qoder/" + prefix)}
         require(copied == originals, f"Installation/source copy mismatch: {prefix}")
     require(install[".mcp.json"] == sources["qoder/.mcp.json"], "Installation/source MCP mismatch")
-    extras = {"build-info.json", "server/nacos-qoder.pyz", ".mcp.json", "THIRD_PARTY_NOTICES.txt"}
+    extras = {"build-info.json", "server/nacos-qoder.pyz", "server/launch.py", ".mcp.json", "THIRD_PARTY_NOTICES.txt"}
     require(all(name in sources or name in extras or name.startswith((".qoder-plugin/", "skills/", "assets/"))
                 for name in install), "Unexpected installer member/host manifest")
+    require(install["server/launch.py"] == sources["qoder/scripts/launch.py"], "Launcher/source mismatch")
     runtime = install["server/nacos-qoder.pyz"]
     runtime_files = read_archive(io.BytesIO(runtime), checksum=False)
     require(runtime_files == builder.runtime_entries(sources), "Runtime does not match complete source/vendor")
@@ -251,6 +252,7 @@ def check_packages(archive_path, source_path):
         package.mkdir()
         extract(install, package)
         check_runtime(package / "server/nacos-qoder.pyz", package, version, env)
+        check_runtime(package / "server/launch.py", package, version, env)
         # -I -S excludes every site package, proving vendoring is enough for a fresh machine.
         for label, contents in (("source", source), ("installed-source", install)):
             folder = temporary / label

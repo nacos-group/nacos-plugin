@@ -17,17 +17,17 @@ Pipeline 并保存结果。这不验证第三方业务系统或扫描算法。�
 - verify-adapters：Ubuntu/macOS × Python 3.11/3.13，共 4 个环境。每个环境分别运行 Codex、Qoder
   的完整测试、构建及独立包检查；Codex 的 Node 页面状态测试仍在每个环境执行。
 - verify-nacos-integration：1 个 job 内从 nacos-ref.txt 的完整提交构建一次公开 alibaba/nacos，
-  直接使用发行包执行 **Codex/Qoder × 原生鉴权开启/关闭** 四个组合，共 52 项；使用 Java 17、
+  直接使用发行包执行 **Codex/Qoder × 原生鉴权开启/关闭 × pipeline 开启/关闭** 八个组合，每组 15 项，共 120 项；使用 Java 17、
   Python 3.13，不使用移动分支或 latest 镜像，也不跨 job 传输 Nacos 包。
 
-每种鉴权模式启动独立临时实例，使用随机空闲端口、临时 Derby 数据、随机测试密码和 JWT key；
+每种鉴权与 pipeline 组合启动独立临时实例，使用随机空闲端口、临时 Derby 数据、随机测试密码和 JWT key；
 两适配通过 --adapter all 在独立 Python 进程、状态目录和命名空间中依次执行。
 无需仓库 Secrets，不连接维护者实例。失败、启动超时或用例跳过均不能作为通过。
 测试结束停止本次 Nacos、删除临时状态；保留环境摘要、结果与诊断日志，不上传数据库和配置。
 
 各测试步骤失败不会屏蔽另一适配或另一鉴权模式的测试，也不会把 job 变成通过；构建和包检查
 只依赖自身必要的前置步骤，失败环境不取消其他环境。产物仍按适配和环境分别上传，集成报告
-归入 nacos-integration-reports 下的 enabled/disabled 目录，保留各适配的结果与日志。
+归入 nacos-integration-reports 下的 enabled/disabled 及 enabled-no-pipeline/disabled-no-pipeline 目录，保留各适配的结果与日志。
 Ubuntu 服务测试不表示 Linux 桌面或 Windows 插件已经兼容。
 
 Java CI 对仅修改 agent-plugins/ 和本工作流的 PR 不触发；包含其他路径的混合改动仍运行，
@@ -44,7 +44,9 @@ Java CI 对仅修改 agent-plugins/ 和本工作流的 PR 不触发；包含其�
 | 盘点和生产 | 扫描/预览不上传、预检、上传草稿、内容核对、重复 apply 幂等、同名绑定与覆盖分别授权、登录身份的个人资源列表。 |
 | FIX01 | 计划自读及另一客户端读取后，轮询确认 downloadCount 和版本 updateTime 已实际改变；内容未变，重启服务对象后原计划仍可上传。 |
 | 上传冲突 | 本地文件、远端草稿、可见性和生命周期真实变化，拒绝写入并保留远端内容。 |
-| 审核发布 | 草稿不能直接 publish；真实 Pipeline 通过后显式发布并消费读取；审核拒绝时阻止发布。 |
+| 审核发布 | 草稿不能直接 publish；启用 Pipeline 时通过后显式发布、拒绝时阻止发布；关闭 Pipeline 时 submit 正常直接上线，不伪称已审核。 |
+| AP011-01 | 真实 Nacos 递增嵌套 metadata.version 后，上传校验通过；本地源文件不被回写。 |
+| AP011-03 | 原上传响应丢失、后续产生新草稿后，重启并核对原精确版本，不重复写入，不回退后续绑定。 |
 | 安装更新 | 指定版本安装、更新、本地修改保护、状态重载、核验、受管卸载与本地恢复。 |
 | 远端撤回 | 安装计划生成后版本下线，执行时重新检查，不能仅使用缓存快照写入。 |
 | 复用策略 | 免安装读取、ask/auto/never 核心规则、旧自动计划失效、重启持久化及明确安装例外。 |
@@ -73,7 +75,7 @@ FIX01 必须观察统计和时间的落库变化，不能等待固定时间后�
 四组共 52 项通过。这里只记录本机运行，GitHub Actions 的 Ubuntu 结果以对应 PR 工作流为准。
 临时实例已停止并清理；原始日志保留在仓库外。上述结果不勾选本地宿主操作清单，
 也不表示 0.1.1 已发布。该次记录来自版本升级前、版本号仍为 0.1.0 的功能提交；
-当前源码版本已统一为 0.1.1，新版本的 CI 结果以对应 PR 工作流为准。
+这是 0.1.1 的历史记录；0.1.2 候选新增验证见 [自动验证记录](../specs/0.1.2-verification.md)，GitHub Actions 状态以对应 PR 工作流为准。
 
 ## 本地运行同一入口
 
@@ -97,6 +99,7 @@ agent-plugins/codex/.venv/bin/python agent-plugins/integration/run.py \
   --adapter all --auth disabled --output /tmp/agent-integration-disabled
 ~~~
 
+以上两条命令默认启用 pipeline；再分别加 `--pipeline disabled`，使用不同输出目录运行两次，才覆盖完整八组。
 可以单独指定 codex 或 qoder，使用对应环境的 Python。
 入口只接受发行包目录，不接受现有实例 URL；输出应位于仓库外。
 查看各适配的 JSON 结果与同名日志。requestedNacosRevision 是要求的提交，

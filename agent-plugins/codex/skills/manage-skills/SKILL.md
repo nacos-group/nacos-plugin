@@ -19,10 +19,16 @@ For upload and local-to-remote update:
 - Present plan identity, files, actual precheck, target version, draft conflict and visibility.
   Apply the saved plan with `nacos_apply` when covered by authorization. A draft upload does
   not call submit. Report the verified actual version; a predicted precheck version is not final.
-- Publishing is separate. Use `nacos_publish_plan` for submit or publish and then apply the
-  plan. Submit can go directly online when no matching pipeline exists. If reviewing, wait
-  for a fresh status read in a subsequent explicit action; reviewed alone is not approval.
-  Use `nacos_skill_status` to check the review result and ordinary publish only; never bypass the pipeline.
+- Publishing is separate from saving a draft. For an already authorized publication task,
+  use `nacos_publish_plan` and apply the plan. The server pipeline is optional: when enabled,
+  follow its review result; when no pipeline is enabled/installed, direct publication is the
+  normal path. Do not block or ask for repeated authorization solely because submit can
+  publish directly. State the actual outcome without claiming an unobserved review.
+  If reviewing, poll `nacos_skill_status` within the task's bounds; `reviewed` alone is not
+  approval. Check `review` and `publicationPath`: failed/rejected/unverified review is not
+  the no-pipeline path. Do not bypass a failed pipeline or a separately explicit requirement
+  for a particular review; report that condition instead of silently publishing.
+  Continue authorized review/publication steps without asking for the same authorization again.
 - Unknown outcomes require inspecting the operation and exact server state. Do not blindly
   repeat creation, submit, publish or downstream calls. Use `nacos_reconcile` to compare an
   unresolved write with an exact server version without resending it. There is no server-side CAS guarantee
@@ -61,3 +67,8 @@ Keep explicit Skill management requests in this workflow.
 When installation was part of an ordinary task, follow the shared
 [reuse question](../nacos-find-capabilities/references/task-completion.md) after answering it.
 An explicit request to install/keep this Skill already settles that choice; do not ask again.
+
+For an unknown upload, inspect its saved operation and `verification` summary. Reconcile
+against the original target version even when a newer draft exists. Differences list files,
+body/metadata fields, and expected version normalization without revealing content values.
+Do not re-upload to clear an unknown result; success on a later operation does not resolve it.

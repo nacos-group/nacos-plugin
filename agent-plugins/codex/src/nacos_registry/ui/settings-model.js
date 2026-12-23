@@ -126,6 +126,8 @@ globalThis.NacosSettingsModel = (() => {
     authenticationError: ['认证失败，请核对已保存的凭据或所引用的环境变量。', 'Authentication failed. Check saved credentials or the referenced environment variables.'],
     networkError: ['无法连接 Nacos，请检查地址、网络及服务是否启动。', 'Cannot reach Nacos. Check the URL, network and whether the service is running.'],
     permissionError: ['当前身份无法读取资源，请检查 Nacos 权限。', 'This identity cannot read resources. Check Nacos permissions.'],
+    apiPathError: ['未找到资源 API，请核对 API 端口、Context Path（常见为 /nacos）和服务端 API 版本；不要仅凭 404 修改密码。', 'Resource API not found. Check the API port, Context Path (often /nacos) and server API version; a 404 alone does not mean the password is wrong.'],
+    apiResponseError: ['未收到预期的资源 API 响应，请核对 API 地址、部署路径和服务端版本。', 'Unexpected API response. Check the API URL, Context Path and server version.'],
     requestError: ['请求失败，非敏感输入已保留，秘密输入已清空。请核对已保存设置后重试。', 'The request failed. Nonsecret fields are preserved; secret inputs are cleared. Review saved settings before retrying.'],
     details: ['错误详情', 'Error details'],
     version: ['插件版本', 'Plugin version'],
@@ -136,6 +138,15 @@ globalThis.NacosSettingsModel = (() => {
   };
   const language = locale => /^en(?:[-_]|$)/i.test(locale || '') ? 'en' : 'zh-CN';
   const t = (key, locale) => messages[key]?.[language(locale) === 'en' ? 1 : 0] ?? key;
+  function problem(error = {}) {
+    const kind = error.kind || error.error || error.value?.error;
+    if (error.value?.httpStatus === 404 || error.httpStatus === 404 || kind === 'not_found') return 'apiPathError';
+    return ({authentication: 'authenticationError', permission: 'permissionError', connection: 'networkError', network: 'networkError',
+      protocol: 'apiResponseError', unsupported: 'apiResponseError',
+      credential_store: 'credentialError', credential_missing: 'refill', credential_scope: 'scopeError',
+      secure_store_unavailable: 'localUnavailable', credential_channel: 'channelError', credential_envelope: 'channelError',
+      credential_crypto: 'encryptionError', credential_session: 'refill', conflict: 'changedContext'})[kind] || 'requestError';
+  }
   const scopes = ['read', 'install', 'develop', 'publish', 'call'];
   function sameAuth(a, b) {
     a ||= {type: 'none'}; b ||= {type: 'none'};
@@ -206,5 +217,5 @@ globalThis.NacosSettingsModel = (() => {
   }
   const discoveryPolicies = ['ask', 'auto', 'never'];
   const discoveryPolicy = state => discoveryPolicies.includes(state?.discovery?.installPolicy) ? state.discovery.installPolicy : 'ask';
-  return {language, t, scopes, draft, serialize, validate, isSeparate, prefill, addDefaultRoots, credentialChanges, discoveryPolicies, discoveryPolicy};
+  return {language, t, problem, scopes, draft, serialize, validate, isSeparate, prefill, addDefaultRoots, credentialChanges, discoveryPolicies, discoveryPolicy};
 })();

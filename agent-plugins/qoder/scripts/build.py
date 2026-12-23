@@ -24,7 +24,7 @@ ENTRYPOINT = b"from nacos_qoder.__main__ import main\nmain()\n"
 SOURCE_DIRS = ("src", "scripts", "tests", "skills", "assets", ".qoder-plugin", "specs")
 SOURCE_FILES = ("README.md", ".mcp.json", "requirements-build.txt", ".gitignore")
 CORE_MODULES = ("__init__", "schema", "service", "registry", "remote", "package", "store",
-                "errors", "transport", "downstream", "discovery", "credentials", "credential_service")
+                "errors", "transport", "downstream", "discovery", "credentials", "credential_service", "verification")
 REQUIRED = tuple("qoder/src/nacos_qoder/" + name + ".py"
                  for name in ("__init__", "__main__", "server", "service", "host"))
 REQUIRED += tuple("qoder/src/nacos_registry/" + name + ".py" for name in CORE_MODULES)
@@ -224,6 +224,7 @@ def build(root=None):
             if name.startswith("qoder/" + prefix):
                 bundle[name[len("qoder/"):]] = data
     bundle[".mcp.json"] = sources["qoder/.mcp.json"]
+    bundle["server/launch.py"] = sources["qoder/scripts/launch.py"]
     bundle["THIRD_PARTY_NOTICES.txt"] = (b"PyYAML 6.0.3 (pure Python)\n"
                                           b"https://pypi.org/project/PyYAML/6.0.3/\n\n"
                                           + sources["qoder/vendor/pyyaml/LICENSE"])

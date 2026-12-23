@@ -22,6 +22,7 @@ else:
     from nacos_qoder.service import Service
 
 AUTH = os.environ["NACOS_IT_AUTH"]
+PIPELINE = os.environ["NACOS_IT_PIPELINE"]
 ROOT = Path(os.environ["NACOS_IT_ROOT"])
 DOWNSTREAM_AUTH = {"type": "bearer", "tokenEnv": "NACOS_IT_DOWNSTREAM_TOKEN"}
 
@@ -104,7 +105,13 @@ class RegistryIntegration(unittest.TestCase):
         return next(x for x in self.registry.skill_meta(name)["versions"] if x["version"] == version)
 
     def publish(self, name, version="1.0.0"):
-        self.apply(self.call("publish_plan", name=name, version=version, action="submit"))
+        submitted = self.apply(self.call("publish_plan", name=name, version=version, action="submit"))
+        if PIPELINE == "disabled":
+            self.assertEqual(submitted["result"]["status"], "online")
+            self.assertEqual(submitted["result"]["publicationPath"], "online_without_review_record")
+            self.assertFalse(submitted["result"]["needsAttention"])
+            self.assertTrue(submitted["result"]["consumerVerified"])
+            return submitted
         selected = poll(lambda: self.version(name, version),
                         lambda x: x["status"] == "reviewed", "real pipeline completion")
         self.assertEqual(json.loads(selected["publishPipelineInfo"])["status"], "APPROVED")
@@ -219,6 +226,10 @@ class RegistryIntegration(unittest.TestCase):
         self.publish(name)
         rejected, _ = self.draft(body="IT_REJECT synthetic scanner test marker")
         self.apply(self.call("publish_plan", name=rejected, version="1.0.0", action="submit"))
+        if PIPELINE == "disabled":
+            self.assertEqual(self.version(rejected)["status"], "online")
+            self.assertFalse(self.version(rejected).get("publishPipelineInfo"))
+            return
         selected = poll(lambda: self.version(rejected), lambda x: x["status"] == "reviewed", "rejected review")
         self.assertEqual(json.loads(selected["publishPipelineInfo"])["status"], "REJECTED")
         self.expect_error({"review_rejected"}, "publish_plan", name=rejected, version="1.0.0", action="publish")
@@ -303,6 +314,54 @@ class RegistryIntegration(unittest.TestCase):
         reconciled = self.call("reconcile", operationId=result["id"])
         self.assertEqual(reconciled["status"], "completed", reconciled)
         self.assertEqual(proxy.uploads, 1)
+
+    def nested_skill(self, name=None):
+        name, path = self.skill(name=name)
+        markdown = path / "SKILL.md"
+        markdown.write_text(markdown.read_text().replace("version: 1.0.0\n", "metadata:\n  version: 1.0.0\n  owner: synthetic\n"))
+        return name, path
+
+    def test_nested_version_rewrite_and_exact_content_validation(self):
+        name, path = self.nested_skill()
+        self.apply(self.plan_upload(name))
+        self.publish(name)
+        original = (path / "SKILL.md").read_bytes()
+        plan = self.plan_upload(name)
+        self.assertEqual(plan["targetVersion"], "1.0.1")
+        uploaded = self.apply(plan)
+        self.assertEqual(uploaded["result"]["version"], "1.0.1")
+        self.assertIn("metadata.version", uploaded["verification"]["normalizedVersionFields"])
+        self.assertTrue(uploaded["verification"]["matches"])
+        self.assertEqual((path / "SKILL.md").read_bytes(), original)
+
+    def test_old_unknown_upload_reconciles_original_version_after_new_draft(self):
+        name, _ = self.nested_skill()
+        self.apply(self.plan_upload(name))
+        self.publish(name)
+        proxy = ResponseLossProxy(self.base["adminUrl"])
+        self.addCleanup(proxy.close)
+        profile = copy.deepcopy(self.profile)
+        profile["adminUrl"] = proxy.url
+        self.configure(profile, authorize_reuse=True)
+        plan = self.plan_upload(name, bindExisting=True)
+        self.assertEqual(plan["targetVersion"], "1.0.1")
+        unknown = self.call("apply", planId=plan["id"])
+        self.assertEqual(unknown["status"], "result_unknown", unknown)
+        self.publish(name, "1.0.1")
+        # A later upload changes editingVersion; the old operation still owns 1.0.1.
+        self.nested_skill(name=name)
+        newer = self.apply(self.plan_upload(name, bindExisting=True))
+        self.assertEqual(newer["result"]["version"], "1.0.2")
+        binding = copy.deepcopy(self.call("status")["bindings"])
+        writes = proxy.uploads
+        self.service = Service(Store(self.root / "state"))
+        reconciled = self.call("reconcile", operationId=unknown["id"])
+        self.assertEqual(reconciled["result"]["version"], "1.0.1")
+        self.assertEqual(reconciled["result"]["status"], "online")
+        self.assertFalse(reconciled["bindingUpdated"])
+        self.assertEqual(self.call("status")["bindings"], binding)
+        self.assertEqual(proxy.uploads, writes)
+        self.expect_error({"validation"}, "reconcile", operationId=unknown["id"])
 
     def register_mcp(self):
         name = "plugin-it-" + uuid.uuid4().hex[:12]
@@ -418,7 +477,7 @@ class RegistryIntegration(unittest.TestCase):
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(RegistryIntegration)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    report = {"adapter": os.environ["NACOS_IT_ADAPTER"], "auth": AUTH,
+    report = {"adapter": os.environ["NACOS_IT_ADAPTER"], "auth": AUTH, "pipeline": PIPELINE,
               "tests": result.testsRun, "failures": [t.id() for t, _ in result.failures],
               "errors": [t.id() for t, _ in result.errors], "skipped": [t.id() for t, _ in result.skipped],
               "successful": result.wasSuccessful() and not result.skipped}

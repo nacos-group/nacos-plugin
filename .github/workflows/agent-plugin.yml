@@ -59,6 +59,16 @@ jobs:
         env:
           NACOS_IT_SOURCE_REVISION: ${{ steps.nacos-ref.outputs.revision }}
         run: python agent-plugins/integration/run.py --nacos-home "$RUNNER_TEMP/nacos-distribution/nacos" --adapter all --auth disabled --output "$RUNNER_TEMP/agent-integration-reports/disabled"
+      - name: Test direct publication with authentication enabled
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          NACOS_IT_SOURCE_REVISION: ${{ steps.nacos-ref.outputs.revision }}
+        run: python agent-plugins/integration/run.py --nacos-home "$RUNNER_TEMP/nacos-distribution/nacos" --adapter all --auth enabled --pipeline disabled --output "$RUNNER_TEMP/agent-integration-reports/enabled-no-pipeline"
+      - name: Test direct publication with authentication disabled
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          NACOS_IT_SOURCE_REVISION: ${{ steps.nacos-ref.outputs.revision }}
+        run: python agent-plugins/integration/run.py --nacos-home "$RUNNER_TEMP/nacos-distribution/nacos" --adapter all --auth disabled --pipeline disabled --output "$RUNNER_TEMP/agent-integration-reports/disabled-no-pipeline"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
